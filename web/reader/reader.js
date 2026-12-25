@@ -591,6 +591,10 @@ export function createReader(host, opts) {
     }
   });
   stage.addEventListener('pointercancel', () => (gesture = null));
+  // After a touch, browsers also send mouse events and a click to whatever is now
+  // under the finger. A tap that pauses has just revealed the text and controls
+  // there, so that click would move the cursor to a random word or press a button.
+  stage.addEventListener('touchend', (e) => e.cancelable && e.preventDefault(), { passive: false });
 
   // ---------- Context view interactions ----------
 

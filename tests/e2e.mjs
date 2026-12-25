@@ -174,6 +174,44 @@ await shot('10-home-library');
   await p.close();
 }
 
+// Pausing by touch: the tap only pauses, wherever it lands. It must not also act on
+// what appears under the finger (a word, the position slider, a button).
+await Promise.all(
+  ['text', 'input[type=range]', '[data-act=play]', '[data-act=close]', '[data-act=next]'].map(async (under) => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'fr-FR' });
+    const p = await c.newPage();
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(url);
+    await p.fill('#input', fs.readFileSync('tests/sample-fr.txt', 'utf8'));
+    await p.tap('#read');
+    const host = 'document.querySelector("#reader-host").shadowRoot';
+    await p.waitForFunction(`${host}?.querySelector('.root')?.dataset.state === 'playing'`, null, { timeout: 5000 });
+    await p.waitForTimeout(3000);
+    const at = await p.evaluate(`(() => {
+      const range = ${host}.querySelector('input[type=range]');
+      window.__seeks = 0;
+      range.addEventListener('input', () => __seeks++);
+      ${host}.querySelector('.article').addEventListener('click', () => __seeks++);
+      if (${JSON.stringify(under)} === 'text') return { x: 300, y: 520 };
+      const r = ${host}.querySelector(${JSON.stringify(under)}).getBoundingClientRect();
+      return { x: r.left + r.width * 0.7, y: r.top + r.height / 2 };
+    })()`);
+    await p.touchscreen.tap(at.x, at.y);
+    await p.waitForTimeout(500);
+    assert.equal(await p.evaluate(`${host}?.querySelector('.root')?.dataset.state`), 'paused', `tap over ${under} pauses`);
+    assert.equal(await p.evaluate('__seeks'), 0, `tap over ${under} does not move the cursor`);
+    const i = await p.evaluate(`Number(${host}.querySelector('input[type=range]').value)`);
+    assert.ok(i > 0 && i < 40, `tap over ${under} stays where reading was (${i})`);
+    // Once paused, touching a word still goes there.
+    if (under === 'text') {
+      await p.touchscreen.tap(at.x, at.y);
+      await p.waitForTimeout(300);
+      assert.equal(await p.evaluate('__seeks'), 1, 'a second tap picks a word');
+    }
+    await c.close();
+  }),
+);
+
 // Wide screen: the contents sit beside the text while paused.
 const wide = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 await wide.goto(url);
